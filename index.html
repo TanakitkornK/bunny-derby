@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bunny Derby — Rabbit Race Random Picker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=4" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- SLIM LEFT PANEL: Active (top) & Removed with Restore / Restore All (bottom) -->
+    <aside class="sidebar" aria-label="Candidates panel">
+      <div class="sidebar-header">
+        <div class="brand-compact">
+          <span class="brand-badge" aria-hidden="true">🐇</span>
+          <h1 class="brand-title">Bunny Derby</h1>
+        </div>
+      </div>
+
+      <!-- TOP PART: ACTIVE CANDIDATES -->
+      <section class="list-section list-active" aria-label="Active candidates">
+        <div class="section-header">
+          <div class="section-title-group">
+            <span class="status-dot dot-active"></span>
+            <h2 class="section-title">Active</h2>
+            <span id="activeCount" class="count-pill">0</span>
+          </div>
+        </div>
+        <div id="activeList" class="candidate-list" role="list"></div>
+      </section>
+
+      <!-- BOTTOM PART: REMOVED (SAMPLED) CANDIDATES -->
+      <section class="list-section list-removed" aria-label="Removed candidates">
+        <div class="section-header">
+          <div class="section-title-group">
+            <span class="status-dot dot-removed"></span>
+            <h2 class="section-title">Removed</h2>
+            <span id="removedCount" class="count-pill count-pill-muted">0</span>
+          </div>
+          <button
+            type="button"
+            id="sidebarRestoreAllBtn"
+            class="btn-restore-all-inline"
+            title="Restore all removed items back to Active"
+          >
+            ↩ Restore All
+          </button>
+        </div>
+        <div id="removedList" class="candidate-list" role="list"></div>
+      </section>
+    </aside>
+
+    <!-- RIGHT MAIN ARENA: Enlarged Curved Track + Huge Readable Names -->
+    <main class="arena">
+      <!-- Sleek Compact Top HUD -->
+      <header class="arena-topbar">
+        <div class="hud-left">
+          <!-- Manage icon moved right here in front of "X rabbits ready behind the start gate" -->
+          <button
+            type="button"
+            id="openManageBtn"
+            class="btn-manage-icon"
+            title="Manage List (Add, Bulk Edit, Clear, Restore)"
+            aria-label="Open List Management"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="8" y1="6" x2="21" y2="6"></line>
+              <line x1="8" y1="12" x2="21" y2="12"></line>
+              <line x1="8" y1="18" x2="21" y2="18"></line>
+              <line x1="3" y1="6" x2="3.01" y2="6"></line>
+              <line x1="3" y1="12" x2="3.01" y2="12"></line>
+              <line x1="3" y1="18" x2="3.01" y2="18"></line>
+            </svg>
+            <span>Manage</span>
+          </button>
+
+          <div id="raceStatusBadge" class="status-badge">
+            <span class="status-pulse"></span>
+            <span id="raceStatusText">Ready behind the start gate</span>
+          </div>
+
+          <div id="liveLeaderboard" class="live-leaderboard hidden" aria-live="polite"></div>
+        </div>
+
+        <div class="hud-right">
+          <!-- Race Duration Selector (5s or 10s, default 10s) -->
+          <div class="segmented-control" role="group" aria-label="Race animation duration" title="Race duration">
+            <button type="button" class="seg-btn" data-duration="5">5s</button>
+            <button type="button" class="seg-btn active" data-duration="10">10s</button>
+          </div>
+
+          <!-- Track Theme Switcher -->
+          <div class="segmented-control" role="group" aria-label="Track color theme">
+            <button type="button" class="theme-btn active" data-theme="green" title="Retro Green Track">
+              <span class="swatch" style="background:#57a832"></span>Green
+            </button>
+            <button type="button" class="theme-btn" data-theme="red" title="Classic Red Track">
+              <span class="swatch" style="background:#e02f2f"></span>Red
+            </button>
+            <button type="button" class="theme-btn" data-theme="sky" title="Sunny Sky Track">
+              <span class="swatch" style="background:#2f8fe6"></span>Sky
+            </button>
+          </div>
+
+          <button type="button" id="soundToggleBtn" class="icon-toggle" title="Toggle sound effects" aria-pressed="true">
+            🔊
+          </button>
+        </div>
+      </header>
+
+      <!-- Maximized Track Canvas Stage -->
+      <div class="stage-wrap" id="stageWrap">
+        <canvas id="raceCanvas" aria-label="Curved rabbit race track"></canvas>
+
+        <!-- Empty State Overlay when 0 active candidates -->
+        <div id="emptyTrackOverlay" class="empty-overlay hidden">
+          <div class="empty-card">
+            <div class="empty-emoji">🏁</div>
+            <h3>No Active Rabbits Left!</h3>
+            <p id="emptyTrackHint">Open Manage to add candidates or restore removed ones back to Active.</p>
+            <div class="empty-actions">
+              <button type="button" id="emptyRestoreBtn" class="btn-restore-big hidden">↺ Restore Original List</button>
+              <button type="button" id="emptyManageBtn" class="btn-primary">☰ Manage List</button>
+              <button type="button" id="emptyLoadSampleBtn" class="btn-secondary">✨ Load Sample</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Winner Decision Overlay -->
+        <div id="winnerModal" class="winner-modal hidden" role="dialog" aria-modal="true" aria-labelledby="winnerName">
+          <div class="winner-card">
+            <div class="winner-ribbon-tag" id="winnerArchetypeTag">🏆 FINISH LINE WINNER</div>
+            <canvas id="winnerPortraitCanvas" class="winner-portrait" width="128" height="104"></canvas>
+            <div class="winner-name-row">
+              <span id="winnerColorSwatch" class="winner-swatch"></span>
+              <h2 id="winnerName" class="winner-name">Candidate</h2>
+            </div>
+            <p id="winnerTagline" class="winner-tagline">Crossed the finish line first!</p>
+            <p class="winner-prompt">What would you like to do before the next round?</p>
+
+            <div class="winner-actions">
+              <button type="button" id="winnerRemoveBtn" class="btn-decision btn-remove-choice">
+                <span class="btn-main-label">🗑 Remove from Active List</span>
+                <span class="btn-sub-label">Moves to Removed below</span>
+              </button>
+              <button type="button" id="winnerKeepBtn" class="btn-decision btn-keep-choice">
+                <span class="btn-main-label">✓ Keep in Active List</span>
+                <span class="btn-sub-label">Stays in for next round</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Compact Bottom Race Control Bar -->
+      <footer class="arena-footer">
+        <div class="race-progress-wrap">
+          <div class="race-progress-track">
+            <div id="raceProgressFill" class="race-progress-fill"></div>
+          </div>
+          <span id="raceTimerText" class="race-timer">0.0s / 10s</span>
+        </div>
+
+        <button type="button" id="startRaceBtn" class="btn-start-race">
+          <span class="start-icon">🏁</span>
+          <span id="startRaceLabel">Start Rabbit Race!</span>
+          <span class="key-hint">Space</span>
+        </button>
+
+        <div class="round-counter-pill" id="roundCounter">
+          Round <strong id="roundNumber">1</strong>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <!-- DEDICATED LIST MANAGEMENT PANEL (Separate from Race) -->
+  <div id="manageModal" class="manage-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="manageTitle">
+    <div class="manage-panel">
+      <header class="manage-header">
+        <div>
+          <h2 id="manageTitle" class="manage-title">Manage Poll List</h2>
+          <p class="manage-subtitle">Add elements, clear lists, or restore inactive items back to the active pool.</p>
+        </div>
+        <div class="manage-header-actions">
+          <button type="button" id="restoreOriginalBtn" class="btn-restore-big" title="Restore all removed items back to Active in original order and reset round to 1">
+            ↺ Restore Original List
+          </button>
+          <button type="button" id="closeManageBtn" class="btn-done-manage">← Back to Race</button>
+        </div>
+      </header>
+
+      <!-- Add Single, Presets & Bulk Entry -->
+      <div class="manage-toolbar">
+        <form id="addCandidateForm" class="add-form" autocomplete="off">
+          <input
+            type="text"
+            id="candidateInput"
+            class="add-input"
+            placeholder="Type a name, restaurant, or color and press Enter..."
+            maxlength="40"
+            aria-label="New candidate name"
+          />
+          <button type="submit" id="addCandidateBtn" class="btn-primary">+ Add</button>
+        </form>
+
+        <div class="manage-toolbar-extras">
+          <select id="presetSelect" class="preset-select" title="Load a sample list">
+            <option value="">✨ Load Preset...</option>
+            <option value="restaurants">🍜 Restaurants</option>
+            <option value="colors">🎨 Colors</option>
+            <option value="names">👋 Team Names</option>
+            <option value="activities">🎲 Weekend Ideas</option>
+          </select>
+          <button type="button" id="bulkToggleBtn" class="btn-secondary">☰ Bulk Paste / Edit</button>
+        </div>
+      </div>
+
+      <!-- Collapsible Bulk Editor -->
+      <div id="bulkDrawer" class="bulk-drawer hidden">
+        <label for="bulkTextarea" class="bulk-label">Enter or paste one candidate per line:</label>
+        <textarea
+          id="bulkTextarea"
+          class="bulk-textarea"
+          rows="5"
+          placeholder="Pizza&#10;Ramen&#10;Tacos&#10;Sushi"
+        ></textarea>
+        <div class="bulk-actions">
+          <button type="button" id="bulkAppendBtn" class="btn-secondary btn-sm">Add Lines</button>
+          <button type="button" id="bulkReplaceBtn" class="btn-primary btn-sm">Replace Active List</button>
+          <button type="button" id="bulkCancelBtn" class="btn-ghost btn-sm">Cancel</button>
+        </div>
+      </div>
+
+      <!-- Two-Column Management Lists: Active & Inactive/Removed -->
+      <div class="manage-columns">
+        <section class="manage-col">
+          <div class="manage-col-header">
+            <div class="section-title-group">
+              <span class="status-dot dot-active"></span>
+              <h3 class="section-title">Active Candidates</h3>
+              <span id="manageActiveCount" class="count-pill">0</span>
+            </div>
+            <div class="section-actions">
+              <button type="button" id="shuffleActiveBtn" class="btn-mini" title="Shuffle lane order">🔀 Shuffle</button>
+              <button type="button" id="clearActiveBtn" class="btn-mini btn-mini-danger" title="Clear all active candidates">Clear List</button>
+            </div>
+          </div>
+          <div id="manageActiveList" class="manage-list" role="list"></div>
+        </section>
+
+        <section class="manage-col manage-col-removed">
+          <div class="manage-col-header">
+            <div class="section-title-group">
+              <span class="status-dot dot-removed"></span>
+              <h3 class="section-title">Inactive / Removed</h3>
+              <span id="manageRemovedCount" class="count-pill count-pill-muted">0</span>
+            </div>
+            <div class="section-actions">
+              <button type="button" id="restoreAllBtn" class="btn-mini btn-mini-accent" title="Restore all inactive items back to Active">↩ Restore All</button>
+              <button type="button" id="clearRemovedBtn" class="btn-mini btn-mini-danger" title="Clear removed list">Clear</button>
+            </div>
+          </div>
+          <div id="manageRemovedList" class="manage-list" role="list"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script defer src="track.js?v=4"></script>
+  <script defer src="raceEngine.js?v=4"></script>
+  <script defer src="sound.js?v=4"></script>
+  <script defer src="app.js?v=4"></script>
+</body>
+</html>
