@@ -128,6 +128,75 @@
     });
   }
 
+  // Dramatic slow-motion bass dive when Photo-Finish Slow-Mo engages
+  function playSlowMoEngage() {
+    const ctx = ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(98, now + 0.34);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.16, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.4);
+  }
+
+  // Crisp mechanical DSLR camera shutter snap + subtle flash ping
+  function playCameraShutter() {
+    const ctx = ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Two short filtered noise bursts ("ka-chk!")
+    [0, 0.055].forEach((offset, idx) => {
+      const length = Math.floor(ctx.sampleRate * (idx === 0 ? 0.035 : 0.045));
+      const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (length * 0.28));
+      }
+
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(idx === 0 ? 2400 : 1850, now + offset);
+      filter.Q.setValueAtTime(1.4, now + offset);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(idx === 0 ? 0.28 : 0.22, now + offset);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.048);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(now + offset);
+    });
+
+    // Subtle high camera-flash chime
+    const ping = ctx.createOscillator();
+    const pingGain = ctx.createGain();
+    ping.type = 'sine';
+    ping.frequency.setValueAtTime(2200, now + 0.01);
+    ping.frequency.exponentialRampToValueAtTime(1400, now + 0.14);
+    pingGain.gain.setValueAtTime(0.045, now + 0.01);
+    pingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    ping.connect(pingGain);
+    pingGain.connect(ctx.destination);
+    ping.start(now + 0.01);
+    ping.stop(now + 0.16);
+  }
+
   // Tiny crisp UI click sound for candidate actions
   function playPop(pitch = 600) {
     const ctx = ensureContext();
@@ -153,6 +222,8 @@
     playHopTick,
     playLeadChange,
     playVictoryFanfare,
+    playSlowMoEngage,
+    playCameraShutter,
     playPop
   };
 })(window);

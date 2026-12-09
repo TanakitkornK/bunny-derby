@@ -17,7 +17,8 @@
     buildTrackGeometry,
     drawTrackBase,
     drawStartGate,
-    drawFinishBanner
+    drawFinishBanner,
+    roundRectPath
   } = window.TrackModule;
 
   const {
@@ -54,8 +55,8 @@
     raceStatusBadge: document.getElementById('raceStatusBadge'),
     raceStatusText: document.getElementById('raceStatusText'),
     liveLeaderboard: document.getElementById('liveLeaderboard'),
+    slowMoToggle: document.getElementById('slowMoToggle'),
     durationButtons: Array.from(document.querySelectorAll('.seg-btn[data-duration]')),
-    themeButtons: Array.from(document.querySelectorAll('.theme-btn')),
     soundToggleBtn: document.getElementById('soundToggleBtn'),
 
     // Stage & Overlays
@@ -132,6 +133,13 @@
   let leaderboardTickCooldown = 0;
   let currentLeaderId = null;
 
+  // Photo-Finish Slow-Mo & Camera Flash state
+  const SLOW_MO_SCALE = 0.4;
+  let timeScale = 1.0;
+  let slowMoActive = false;
+  let slowMoBlend = 0;
+  let cameraFlashAlpha = 0;
+
   // ==================== PERSISTENCE ====================
 
   function makeId() {
@@ -204,8 +212,9 @@
             active,
             removed,
             round: typeof parsed.round === 'number' && parsed.round >= 1 ? parsed.round : 1,
-            theme: TRACK_THEMES[parsed.theme] ? parsed.theme : 'green',
+            theme: 'green',
             durationSec: parsed.durationSec === 5 ? 5 : 10,
+            photoFinishSlowMo: parsed.photoFinishSlowMo !== false,
             soundEnabled: parsed.soundEnabled !== false
           };
         }
@@ -220,6 +229,7 @@
       round: 1,
       theme: 'green',
       durationSec: 10,
+      photoFinishSlowMo: true,
       soundEnabled: true
     };
   }
@@ -414,10 +424,15 @@
     phase = 'racing';
     pendingWinner = null;
     currentLeaderId = null;
+    timeScale = 1.0;
+    slowMoActive = false;
+    slowMoBlend = 0;
+    cameraFlashAlpha = 0;
     particles.dust.length = 0;
     particles.confetti.length = 0;
 
     racePlan = createRacePlan(state.active, track, state.durationSec);
+    racePlan.hadPhotoFinishSlowMo = false;
     racePlan.racers.forEach((r) => {
       const pos = track.getPosition(r.u, r.laneOffset);
       r.x = pos.x;
@@ -430,7 +445,9 @@
     renderAllLists();
     updateControlStates();
     el.liveLeaderboard.classList.remove('hidden');
+    el.raceStatusBadge.classList.remove('slowmo');
     el.raceStatusBadge.classList.add('racing');
+    el.raceProgressFill.classList.remove('slowmo-active');
     el.raceStatusText.textContent = 'Racing! 🐇💨';
   }
 
@@ -445,7 +462,8 @@
     el.winnerTagline.textContent = racePlan.archetype.tagline;
     el.winnerModal.classList.remove('hidden');
 
-    el.raceStatusBadge.classList.remove('racing');
+    el.raceStatusBadge.classList.remove('racing', 'slowmo');
+    el.raceProgressFill.classList.remove('slowmo-active');
     el.raceStatusText.textContent = `Winner: ${pendingWinner.name}!`;
     updateControlStates();
     el.winnerRemoveBtn.focus();
@@ -472,10 +490,15 @@
     racePlan = null;
     phase = 'idle';
     currentLeaderId = null;
+    timeScale = 1.0;
+    slowMoActive = false;
+    slowMoBlend = 0;
+    cameraFlashAlpha = 0;
 
     el.winnerModal.classList.add('hidden');
     el.liveLeaderboard.classList.add('hidden');
     el.liveLeaderboard.innerHTML = '';
+    el.raceProgressFill.classList.remove('slowmo-active');
     el.raceProgressFill.style.width = '0%';
     el.raceTimerText.textContent = `0.0s / ${state.durationSec}s`;
 
@@ -732,16 +755,14 @@
       }
     }
 
+    // Photo-Finish Slow-Mo sliding switch
+    el.slowMoToggle.checked = Boolean(state.photoFinishSlowMo);
+
     // Duration pills (5s / 10s)
     el.durationButtons.forEach((btn) => {
       const sec = Number(btn.dataset.duration);
       btn.classList.toggle('active', sec === state.durationSec);
       btn.disabled = locked;
-    });
-
-    // Theme pills
-    el.themeButtons.forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.theme === state.theme);
     });
 
     // Sound toggle
@@ -854,13 +875,18 @@
     requestAnimationFrame(tick);
   }
 
-  function updateSimulation(dt) {
-    updateParticles(particles, dt);
+  function updateSimulation(rawDt) {
+    // Decay camera flash & visual slow-mo blend in real wall-clock time
+    if (cameraFlashAlpha > 0) {
+      cameraFlashAlpha = Math.max(0, cameraFlashAlpha - rawDt * 2.15);
+    }
 
     if (phase === 'idle') {
+      updateParticles(particles, rawDt);
+      slowMoBlend = Math.max(0, slowMoBlend - rawDt * 4);
       for (let i = 0; i < idleRacers.length; i++) {
         const r = idleRacers[i];
-        r.hopPhase += dt * 4.2;
+        r.hopPhase += rawDt * 4.2;
         const pulse = Math.sin(r.hopPhase);
         r.hopHeight = pulse > 0.72 ? (pulse - 0.72) * 15 : 0;
         r.speed = 0;
@@ -869,10 +895,67 @@
       return;
     }
 
-    if (!racePlan) return;
+    if (!racePlan) {
+      updateParticles(particles, rawDt);
+      return;
+    }
+
+    if (phase === 'decision') {
+      updateParticles(particles, rawDt);
+      slowMoBlend = Math.max(0, slowMoBlend - rawDt * 3);
+      return;
+    }
 
     if (phase === 'racing') {
-      racePlan.elapsed += dt;
+      const racers = racePlan.racers;
+
+      // Check if top 2 rabbits reach the final straight neck-and-neck -> engage 0.4x Photo-Finish Slow-Mo!
+      if (state.photoFinishSlowMo && !slowMoActive && !racePlan.finished && racers.length >= 2) {
+        let leadU = -Infinity;
+        let secondU = -Infinity;
+        for (let i = 0; i < racers.length; i++) {
+          const u = racers[i].u;
+          if (u > leadU) {
+            secondU = leadU;
+            leadU = u;
+          } else if (u > secondU) {
+            secondU = u;
+          }
+        }
+        if (leadU >= 0.980 && (leadU - secondU) <= 0.055) {
+          slowMoActive = true;
+          racePlan.hadPhotoFinishSlowMo = true;
+          racePlan.coastDuration = 0.85;
+          timeScale = SLOW_MO_SCALE; // Crisp instant snap into 0.4× over the short final stretch
+          SoundFX.playSlowMoEngage();
+          el.raceStatusBadge.classList.add('slowmo');
+          el.raceStatusText.textContent = '📸 Photo Finish! 0.4×';
+          el.raceProgressFill.classList.add('slowmo-active');
+        }
+      } else if (!state.photoFinishSlowMo && slowMoActive && !racePlan.finished) {
+        // Respect disabling switch mid-race
+        slowMoActive = false;
+        racePlan.hadPhotoFinishSlowMo = false;
+        el.raceStatusBadge.classList.remove('slowmo');
+        el.raceProgressFill.classList.remove('slowmo-active');
+        el.raceStatusText.textContent = 'Racing! 🐇💨';
+      }
+
+      // Smoothly ramp simulation timeScale (0.4x during dramatic photo finish, 1.0x otherwise)
+      const inSlowMoWindow = slowMoActive && !racePlan.finished;
+      const targetScale = inSlowMoWindow ? SLOW_MO_SCALE : 1.0;
+      const scaleRate = inSlowMoWindow ? 28.0 : 4.2;
+      timeScale += (targetScale - timeScale) * Math.min(1, rawDt * scaleRate);
+
+      const targetBlend = inSlowMoWindow ? 1 : 0;
+      const blendRate = inSlowMoWindow ? 18.0 : 2.8;
+      slowMoBlend += (targetBlend - slowMoBlend) * Math.min(1, rawDt * blendRate);
+
+      const simDt = rawDt * timeScale;
+      // Keep dust synced with slow-mo while letting confetti burst briskly after the flash
+      updateParticles(particles, racePlan.finished ? rawDt : simDt);
+
+      racePlan.elapsed += simDt;
       const t = racePlan.elapsed;
       const dur = racePlan.duration;
 
@@ -882,7 +965,6 @@
       el.raceTimerText.textContent = `${clampedT.toFixed(1)}s / ${racePlan.targetDurationSec}s`;
 
       let maxSpeed = 0;
-      const racers = racePlan.racers;
       const isLong = racePlan.targetDurationSec >= 8;
 
       for (let i = 0; i < racers.length; i++) {
@@ -908,7 +990,7 @@
 
         if (r.speed > 0.03) {
           const hopFreqBoost = isLong ? 5.6 : 8.2;
-          r.hopPhase += dt * ((isLong ? 5.8 : 7.2) + r.speed * hopFreqBoost);
+          r.hopPhase += simDt * ((isLong ? 5.8 : 7.2) + r.speed * hopFreqBoost);
           r.hopHeight = Math.abs(Math.sin(r.hopPhase)) * (7 + Math.min(10.5, r.speed * 5.6));
         } else {
           r.hopHeight *= 0.85;
@@ -916,7 +998,7 @@
 
         r.surging = !racePlan.finished && r.speed > 1.24;
 
-        r.dustCooldown -= dt;
+        r.dustCooldown -= simDt;
         if (r.speed > 0.35 && r.dustCooldown <= 0) {
           emitDust(particles, r.x, r.y, r.tx, r.ty, r.surging, r.candidate.color);
           r.dustCooldown = r.surging ? 0.07 : 0.16;
@@ -924,14 +1006,14 @@
       }
 
       if (!racePlan.finished) {
-        hopTickCooldown -= dt;
+        hopTickCooldown -= simDt;
         if (hopTickCooldown <= 0) {
-          SoundFX.playHopTick(Math.min(1, maxSpeed / 1.5));
+          SoundFX.playHopTick(Math.min(1, maxSpeed / 1.5) * (inSlowMoWindow ? 0.65 : 1));
           hopTickCooldown = isLong ? 0.22 : 0.17;
         }
       }
 
-      leaderboardTickCooldown -= dt;
+      leaderboardTickCooldown -= rawDt;
       if (leaderboardTickCooldown <= 0) {
         leaderboardTickCooldown = 0.1;
         const ranked = racers.slice().sort((a, b) => b.u - a.u);
@@ -945,7 +1027,15 @@
 
         const finishPt = track.finishLinePt;
         emitFinishConfetti(particles, finishPt.x, finishPt.y - 10, racePlan.winner.color);
-        SoundFX.playVictoryFanfare();
+
+        if (racePlan.hadPhotoFinishSlowMo) {
+          // Dramatic camera flash + mechanical shutter right as the red ribbon snaps!
+          cameraFlashAlpha = 0.92;
+          SoundFX.playCameraShutter();
+          setTimeout(() => SoundFX.playVictoryFanfare(), 130);
+        } else {
+          SoundFX.playVictoryFanfare();
+        }
 
         const finalRanked = racers.slice().sort((a, b) => {
           if (a.isWinner) return -1;
@@ -953,12 +1043,87 @@
           return b.u - a.u;
         });
         updateLiveLeaderboard(finalRanked);
-        el.raceStatusText.textContent = `🏁 ${racePlan.winner.name} wins!`;
+        el.raceStatusBadge.classList.remove('slowmo');
+        el.raceStatusText.textContent = racePlan.hadPhotoFinishSlowMo
+          ? `📸 ${racePlan.winner.name} wins the photo finish!`
+          : `🏁 ${racePlan.winner.name} wins!`;
       }
 
       if (racePlan.finished && t >= dur + racePlan.coastDuration) {
         openWinnerModal();
       }
+    }
+  }
+
+  function drawPhotoFinishEffects(ctx) {
+    // 1. Subtle spotlight vignette & broadcast indicator during 0.4x slow motion
+    if (slowMoBlend > 0.01) {
+      const fx = track.finishLinePt.x;
+      const fy = track.finishLinePt.y - 68;
+
+      ctx.save();
+      const spot = ctx.createRadialGradient(fx, fy, 170, fx, fy, 780);
+      spot.addColorStop(0, 'rgba(18, 14, 24, 0)');
+      spot.addColorStop(0.55, `rgba(18, 14, 24, ${(0.12 * slowMoBlend).toFixed(3)})`);
+      spot.addColorStop(1, `rgba(18, 14, 24, ${(0.34 * slowMoBlend).toFixed(3)})`);
+      ctx.fillStyle = spot;
+      ctx.fillRect(0, 0, track.width, track.height);
+
+      // Shimmering photo-finish laser line right across the checkered strip
+      const halfW = track.trackWidth / 2 + 18;
+      ctx.strokeStyle = `rgba(255, 236, 138, ${(0.82 * slowMoBlend).toFixed(3)})`;
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(track.finishLinePt.x - halfW, track.finishLinePt.y);
+      ctx.lineTo(track.finishLinePt.x + halfW, track.finishLinePt.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Broadcast-style "PHOTO FINISH • 0.4×" pill at top center of the stage
+      const badgeW = 290;
+      const badgeH = 42;
+      const bx = (track.width - badgeW) / 2;
+      const by = 20 - (1 - slowMoBlend) * 18;
+      ctx.globalAlpha = Math.min(1, slowMoBlend * 1.15);
+
+      ctx.fillStyle = 'rgba(22, 18, 28, 0.88)';
+      roundRectPath(ctx, bx, by, badgeW, badgeH, 21);
+      ctx.fill();
+      ctx.strokeStyle = '#ff6b35';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Pulsing REC camera dot
+      const recPulse = 0.55 + 0.45 * Math.sin(clockSec * 12);
+      ctx.fillStyle = `rgba(255, 59, 78, ${recPulse.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(bx + 24, by + badgeH / 2, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.font = '800 18px "Fredoka", "Nunito", system-ui, sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('PHOTO FINISH  •  0.4×', bx + 40, by + badgeH / 2 + 1);
+      ctx.restore();
+    }
+
+    // 2. Crisp camera flash burst right as the red ribbon snaps!
+    if (cameraFlashAlpha > 0.005) {
+      ctx.save();
+      ctx.fillStyle = `rgba(255, 255, 255, ${cameraFlashAlpha.toFixed(3)})`;
+      ctx.fillRect(0, 0, track.width, track.height);
+
+      // Extra bright radial flash starburst centered at the finish line
+      const fx = track.finishLinePt.x;
+      const fy = track.finishLinePt.y - 10;
+      const burst = ctx.createRadialGradient(fx, fy, 10, fx, fy, 280);
+      burst.addColorStop(0, `rgba(255, 252, 224, ${Math.min(1, cameraFlashAlpha * 1.2).toFixed(3)})`);
+      burst.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = burst;
+      ctx.fillRect(0, 0, track.width, track.height);
+      ctx.restore();
     }
   }
 
@@ -1012,6 +1177,7 @@
     });
 
     drawConfettiParticles(ctx, particles);
+    drawPhotoFinishEffects(ctx);
     ctx.restore();
   }
 
@@ -1056,6 +1222,14 @@
     el.clearRemovedBtn.addEventListener('click', clearRemoved);
     el.emptyLoadSampleBtn.addEventListener('click', () => loadPreset('restaurants'));
 
+    // Photo-Finish Slow-Mo sliding toggle switch
+    el.slowMoToggle.addEventListener('change', () => {
+      state.photoFinishSlowMo = el.slowMoToggle.checked;
+      saveState();
+      updateControlStates();
+      SoundFX.playPop(state.photoFinishSlowMo ? 740 : 480);
+    });
+
     // Duration toggle (5s or 10s)
     el.durationButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1066,19 +1240,6 @@
         saveState();
         updateControlStates();
         SoundFX.playPop(sec === 10 ? 580 : 740);
-      });
-    });
-
-    // Track theme switcher
-    el.themeButtons.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextTheme = btn.dataset.theme;
-        if (!TRACK_THEMES[nextTheme]) return;
-        state.theme = nextTheme;
-        saveState();
-        rebuildTrackCache(true);
-        updateControlStates();
-        SoundFX.playPop(660);
       });
     });
 

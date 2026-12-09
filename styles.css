@@ -531,7 +531,95 @@ button, input, textarea, select {
   flex-shrink: 0;
 }
 
-/* Segmented Controls (Duration 5s/10s & Track Theme) */
+/* Photo-Finish Slow-Mo Sliding Switch */
+.slowmo-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 31px;
+  padding: 0 9px 0 10px;
+  border-radius: 9px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-soft);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.slowmo-switch:hover {
+  border-color: var(--border-strong);
+  background: #fff;
+}
+
+.slowmo-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+.slowmo-input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.slowmo-slider {
+  position: relative;
+  width: 34px;
+  height: 19px;
+  border-radius: 999px;
+  background: #cfc3af;
+  transition: background 0.18s ease;
+  flex-shrink: 0;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+
+.slowmo-slider::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: transform 0.18s cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+
+.slowmo-input:checked + .slowmo-slider {
+  background: var(--accent-primary);
+}
+
+.slowmo-input:checked + .slowmo-slider::after {
+  transform: translateX(15px);
+}
+
+.slowmo-input:focus-visible + .slowmo-slider {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.status-badge.slowmo {
+  border-color: #ff6b35;
+  background: #fff4ec;
+  color: #b83312;
+}
+
+.status-badge.slowmo .status-pulse {
+  background: #e63946;
+  animation: pulseDot 0.45s infinite alternate;
+}
+
+.race-progress-fill.slowmo-active {
+  background: linear-gradient(90deg, #ff9f1c 0%, #ff4d5a 60%, #ffe066 100%);
+  box-shadow: 0 0 10px rgba(255, 77, 90, 0.55);
+}
+
+/* Segmented Controls (Duration 5s/10s) */
 .segmented-control {
   display: inline-flex;
   padding: 2px;
@@ -541,7 +629,7 @@ button, input, textarea, select {
   gap: 2px;
 }
 
-.seg-btn, .theme-btn {
+.seg-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -557,13 +645,11 @@ button, input, textarea, select {
   transition: all 0.14s;
 }
 
-.seg-btn:hover:not(:disabled),
-.theme-btn:hover:not(:disabled) {
+.seg-btn:hover:not(:disabled) {
   color: var(--text-main);
 }
 
-.seg-btn.active,
-.theme-btn.active {
+.seg-btn.active {
   background: #fff;
   color: var(--text-main);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
@@ -572,14 +658,6 @@ button, input, textarea, select {
 .seg-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
-}
-
-.swatch {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  display: inline-block;
-  border: 1px solid rgba(0, 0, 0, 0.18);
 }
 
 .icon-toggle {

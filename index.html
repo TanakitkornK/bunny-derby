@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=4" />
+  <link rel="stylesheet" href="styles.css?v=7" />
 </head>
 <body>
   <div class="app-shell">
@@ -86,23 +86,20 @@
         </div>
 
         <div class="hud-right">
+          <!-- Photo-Finish Slow-Mo Sliding Switch (left of 5s/10s options) -->
+          <label
+            class="slowmo-switch"
+            title="Photo-Finish Slow-Mo: Dramatic 0.4× slow motion & camera flash when top 2 finish neck-and-neck"
+          >
+            <span class="slowmo-label">📸 Slow-Mo</span>
+            <input type="checkbox" id="slowMoToggle" class="slowmo-input" checked />
+            <span class="slowmo-slider" aria-hidden="true"></span>
+          </label>
+
           <!-- Race Duration Selector (5s or 10s, default 10s) -->
           <div class="segmented-control" role="group" aria-label="Race animation duration" title="Race duration">
             <button type="button" class="seg-btn" data-duration="5">5s</button>
             <button type="button" class="seg-btn active" data-duration="10">10s</button>
-          </div>
-
-          <!-- Track Theme Switcher -->
-          <div class="segmented-control" role="group" aria-label="Track color theme">
-            <button type="button" class="theme-btn active" data-theme="green" title="Retro Green Track">
-              <span class="swatch" style="background:#57a832"></span>Green
-            </button>
-            <button type="button" class="theme-btn" data-theme="red" title="Classic Red Track">
-              <span class="swatch" style="background:#e02f2f"></span>Red
-            </button>
-            <button type="button" class="theme-btn" data-theme="sky" title="Sunny Sky Track">
-              <span class="swatch" style="background:#2f8fe6"></span>Sky
-            </button>
           </div>
 
           <button type="button" id="soundToggleBtn" class="icon-toggle" title="Toggle sound effects" aria-pressed="true">
@@ -270,9 +267,9 @@
     </div>
   </div>
 
-  <script defer src="track.js?v=4"></script>
-  <script defer src="raceEngine.js?v=4"></script>
-  <script defer src="sound.js?v=4"></script>
-  <script defer src="app.js?v=4"></script>
+  <script defer src="track.js?v=7"></script>
+  <script defer src="raceEngine.js?v=7"></script>
+  <script defer src="sound.js?v=7"></script>
+  <script defer src="app.js?v=7"></script>
 </body>
 </html>
