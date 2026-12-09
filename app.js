@@ -79,8 +79,6 @@
     winnerKeepBtn: document.getElementById('winnerKeepBtn'),
 
     // Footer
-    raceProgressFill: document.getElementById('raceProgressFill'),
-    raceTimerText: document.getElementById('raceTimerText'),
     startRaceBtn: document.getElementById('startRaceBtn'),
     startRaceLabel: document.getElementById('startRaceLabel'),
     roundNumber: document.getElementById('roundNumber'),
@@ -447,7 +445,6 @@
     el.liveLeaderboard.classList.remove('hidden');
     el.raceStatusBadge.classList.remove('slowmo');
     el.raceStatusBadge.classList.add('racing');
-    el.raceProgressFill.classList.remove('slowmo-active');
     el.raceStatusText.textContent = 'Racing! 🐇💨';
   }
 
@@ -463,7 +460,6 @@
     el.winnerModal.classList.remove('hidden');
 
     el.raceStatusBadge.classList.remove('racing', 'slowmo');
-    el.raceProgressFill.classList.remove('slowmo-active');
     el.raceStatusText.textContent = `Winner: ${pendingWinner.name}!`;
     updateControlStates();
     el.winnerRemoveBtn.focus();
@@ -498,9 +494,6 @@
     el.winnerModal.classList.add('hidden');
     el.liveLeaderboard.classList.add('hidden');
     el.liveLeaderboard.innerHTML = '';
-    el.raceProgressFill.classList.remove('slowmo-active');
-    el.raceProgressFill.style.width = '0%';
-    el.raceTimerText.textContent = `0.0s / ${state.durationSec}s`;
 
     onCandidatesChanged();
   }
@@ -726,10 +719,6 @@
       el.startRaceLabel.textContent = count === 1 ? 'Run Victory Lap!' : 'Start Rabbit Race!';
     }
 
-    if (phase === 'idle') {
-      el.raceTimerText.textContent = `0.0s / ${state.durationSec}s`;
-    }
-
     // Empty track overlay
     if (phase === 'idle' && count === 0) {
       el.emptyTrackOverlay.classList.remove('hidden');
@@ -930,14 +919,12 @@
           SoundFX.playSlowMoEngage();
           el.raceStatusBadge.classList.add('slowmo');
           el.raceStatusText.textContent = '📸 Photo Finish! 0.4×';
-          el.raceProgressFill.classList.add('slowmo-active');
         }
       } else if (!state.photoFinishSlowMo && slowMoActive && !racePlan.finished) {
         // Respect disabling switch mid-race
         slowMoActive = false;
         racePlan.hadPhotoFinishSlowMo = false;
         el.raceStatusBadge.classList.remove('slowmo');
-        el.raceProgressFill.classList.remove('slowmo-active');
         el.raceStatusText.textContent = 'Racing! 🐇💨';
       }
 
@@ -958,11 +945,6 @@
       racePlan.elapsed += simDt;
       const t = racePlan.elapsed;
       const dur = racePlan.duration;
-
-      const clampedT = Math.min(t, dur);
-      const pct = Math.min(100, (clampedT / dur) * 100);
-      el.raceProgressFill.style.width = `${pct.toFixed(1)}%`;
-      el.raceTimerText.textContent = `${clampedT.toFixed(1)}s / ${racePlan.targetDurationSec}s`;
 
       let maxSpeed = 0;
       const isLong = racePlan.targetDurationSec >= 8;
